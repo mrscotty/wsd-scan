@@ -16,8 +16,6 @@
         <wse:Identifier>{{SUBSCRIPTION_ID}}</wse:Identifier>
     </soap:Header>
     <soap:Body>
-        <wse:Renew>
-            <wse:Expires>{{EXPIRES}}</wse:Expires>
-        </wse:Renew>
+        <wse:Renew>{{OPT_EXPIRATION}}</wse:Renew>
     </soap:Body>
 </soap:Envelope>

@@ -98,16 +98,31 @@ def wsd_renew(hosted_service: wsd_transfer__structures.HostedService,
     :type hosted_service: wsd_transfer__structures.HostedService
     :param subscription_id: the ID returned from a previous successful event subscription call
     :type subscription_id: str
-    :param expiration: Expiration time, as a datetime or timedelta object
+    :param expiration: Requested expiration time, as a datetime or timedelta \
+                       object. If None, the <wse:Expires> element is omitted and \
+                       the device applies its default lease.
     :type expiration: datetime | timedelta | None
     :return: False if a fault message is received instead, True otherwise
     :rtype: bool
     """
 
+    if expiration is None:
+        pass
+    elif isinstance(expiration, datetime):
+        expiration = xml_helpers.fmt_as_xml_datetime(expiration)
+    elif isinstance(expiration, timedelta):
+        expiration = xml_helpers.fmt_as_xml_duration(expiration)
+    else:
+        raise TypeError("Type %s not allowed" % expiration.__class__)
+
+    expiration_tag = ""
+    if expiration is not None:
+        expiration_tag = "<wse:Expires>%s</wse:Expires>" % expiration
+
     fields_map = {"FROM": wsd_globals.urn,
                   "TO": hosted_service.ep_ref_addr,
                   "SUBSCRIPTION_ID": subscription_id,
-                  "EXPIRES": expiration}
+                  "OPT_EXPIRATION": expiration_tag}
     x = wsd_common.submit_request({hosted_service.ep_ref_addr},
                                   "ws-eventing__renew.xml",
                                   fields_map)

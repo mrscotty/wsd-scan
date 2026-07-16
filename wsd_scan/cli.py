@@ -19,6 +19,12 @@ logger = logging.getLogger("wsd_scan")
 
 DEFAULT_PORT = 6666
 
+# How often to renew event subscriptions, in seconds. Devices grant a bounded
+# subscription lease (commonly PT15M / 15 minutes) and stop delivering events —
+# and drop the pushed scan destinations from the panel — once it expires. We
+# renew well inside that window so the receiver stays usable without a restart.
+RENEW_INTERVAL_SECONDS = 300
+
 
 def noop(args):
     logger.info("Nothing to do")
@@ -140,17 +146,34 @@ def start(args):
                     wsd_scan__events.token_map[client_context] = dest_token
                     wsd_scan__events.host_map[client_context] = hosted_service
 
-            # Subscribe once, then keep the process alive.
-            # Subscriptions last 1 hour (PT1H). TODO: use WS-Eventing Renew
-            # before expiry instead of re-subscribing from scratch.
+            # Subscribe once, then keep the process alive and renew the
+            # subscriptions before the device's lease expires (WS-Eventing Renew),
+            # rather than re-subscribing from scratch — renewing preserves the
+            # DestinationTokens and avoids duplicate panel entries.
             logger.info("Profiles pushed. Waiting for scan events on port %d...", port)
 
             # Profile hot-reload: poll profiles dir for changes
             profiles_dir = wsd_common.abs_path("profiles")
             last_mtime = os.path.getmtime(profiles_dir)
+            last_renew = time.monotonic()
 
             while True:
                 time.sleep(2)
+
+                # Renew event subscriptions before the device's lease expires.
+                if time.monotonic() - last_renew >= RENEW_INTERVAL_SECONDS:
+                    last_renew = time.monotonic()
+                    for sub_id in subscription_ids:
+                        if not sub_id:
+                            continue
+                        try:
+                            if wsd_eventing__operations.wsd_renew(hosted_service, sub_id):
+                                logger.debug("Renewed subscription %s", sub_id)
+                            else:
+                                logger.warning("Renew rejected for subscription %s", sub_id)
+                        except Exception as e:
+                            logger.warning("Renew failed for subscription %s: %s", sub_id, e)
+
                 try:
                     current_mtime = os.path.getmtime(profiles_dir)
                     if current_mtime != last_mtime:
